@@ -1,0 +1,68 @@
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+
+const PORT = process.env.PORT || 3000;
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://" + req.headers.host);
+
+  // Route prix reels : /api/prices?symbol=EUR/USD
+  if (url.pathname === "/api/prices") {
+    const symbol = url.searchParams.get("symbol") || "EUR/USD";
+    const key = process.env.TWELVEDATA_API_KEY;
+    if (!key) {
+      res.writeHead(500, {"Content-Type":"application/json"});
+      return res.end(JSON.stringify({error:"TWELVEDATA_API_KEY manquante sur Render"}));
+    }
+    try {
+      const api = "https://api.twelvedata.com/time_series?symbol=" +
+        encodeURIComponent(symbol) + "&interval=1h&outputsize=100&apikey=" + key;
+      const r = await fetch(api);
+      const j = await r.json();
+      res.writeHead(200, {"Content-Type":"application/json"});
+      return res.end(JSON.stringify(j));
+    } catch (e) {
+      res.writeHead(500, {"Content-Type":"application/json"});
+      return res.end(JSON.stringify({error:e.message}));
+    }
+  }
+
+  // Route Gemini : /api/gemini  (on l'utilisera juste apres)
+  if (url.pathname === "/api/gemini" && req.method === "POST") {
+    const key = process.env.GEMINI_API_KEY;
+    if (!key) {
+      res.writeHead(500, {"Content-Type":"application/json"});
+      return res.end(JSON.stringify({error:"GEMINI_API_KEY manquante sur Render"}));
+    }
+    let body = "";
+    req.on("data", c => body += c);
+    req.on("end", async () => {
+      try {
+        const prompt = JSON.parse(body).prompt || "";
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + key, {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+        });
+        const j = await r.json();
+        const text = j.candidates?.[0]?.content?.parts?.[0]?.text || JSON.stringify(j);
+        res.writeHead(200, {"Content-Type":"application/json"});
+        res.end(JSON.stringify({text}));
+      } catch (e) {
+        res.writeHead(500, {"Content-Type":"application/json"});
+        res.end(JSON.stringify({error:e.message}));
+      }
+    });
+    return;
+  }
+
+  // Page principale
+  fs.readFile(path.join(__dirname, "index.html"), (err, data) => {
+    if (err) { res.writeHead(500); return res.end("index.html introuvable"); }
+    res.writeHead(200, {"Content-Type":"text/html;charset=UTF-8"});
+    res.end(data);
+  });
+});
+
+server.listen(PORT, () => console.log("FRENO FOREX IA demarre sur le port " + PORT));
