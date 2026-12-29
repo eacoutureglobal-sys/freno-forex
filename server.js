@@ -3,15 +3,23 @@ const fs = require("fs");
 const path = require("path");
 const PORT = process.env.PORT || 3000;
 const MODELES = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash"];
+const PAIRES_OK = ["EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD"];
+const cache = {};
+const CACHE_MS = 10 * 60 * 1000;
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://" + req.headers.host);
   if (url.pathname === "/api/prices") {
     const symbol = url.searchParams.get("symbol") || "EUR/USD";
+    if (!PAIRES_OK.includes(symbol)) { res.writeHead(400, {"Content-Type":"application/json"}); return res.end(JSON.stringify({error:"Paire non autorisee"})); }
+    if (cache[symbol] && Date.now() - cache[symbol].time < CACHE_MS) {
+      res.writeHead(200, {"Content-Type":"application/json"}); return res.end(cache[symbol].data);
+    }
     const key = process.env.TWELVEDATA_API_KEY;
     if (!key) { res.writeHead(500, {"Content-Type":"application/json"}); return res.end(JSON.stringify({error:"TWELVEDATA_API_KEY manquante sur Render"})); }
     try {
-      const api = "https://api.twelvedata.com/time_series?symbol=" + encodeURIComponent(symbol) + "&interval=1h&outputsize=100&apikey=" + key;
+      const api = "https://api.twelvedata.com/time_series?symbol=" + encodeURIComponent(symbol) + "&interval=1h&outputsize=100&timezone=UTC&apikey=" + key;
       const r = await fetch(api); const j = await r.json();
+      if (j.values) cache[symbol] = { time: Date.now(), data: JSON.stringify(j) };
       res.writeHead(200, {"Content-Type":"application/json"}); return res.end(JSON.stringify(j));
     } catch (e) { res.writeHead(500, {"Content-Type":"application/json"}); return res.end(JSON.stringify({error:e.message})); }
   }
