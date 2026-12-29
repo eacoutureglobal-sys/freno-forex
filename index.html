@@ -1,69 +1,115 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FRENO FOREX IA - DEMO</title></head>
+<title>FRENO EUR/USD PRO</title></head>
 <body style="font-family:Arial;background:#0d1117;color:white;padding:15px;margin:0">
-<h2>📈 FRENO FOREX IA - DEMO</h2>
+<h2>🎯 FRENO EUR/USD PRO</h2>
 <p><span id="source">Chargement...</span> | <span id="heure"></span></p>
-<button onclick="afficher()" style="background:#ffd600;border:0;padding:12px;border-radius:8px;font-weight:bold;width:100%">🔄 Actualiser les prix</button>
+<div style="background:#161b22;padding:15px;border-radius:12px;margin-bottom:12px">
+<b>💰 Mon capital et mon risque</b><br><br>
+Capital ($): <input id="capital" type="number" style="width:90px;padding:8px;border-radius:6px;border:0">
+Risque (%): <input id="risque" type="number" step="0.5" style="width:60px;padding:8px;border-radius:6px;border:0">
+<button onclick="sauverReglages()" style="background:#ffd600;border:0;padding:9px;border-radius:8px;font-weight:bold">OK</button>
+</div>
+<button onclick="afficher()" style="background:#ffd600;border:0;padding:12px;border-radius:8px;font-weight:bold;width:100%">🔄 Actualiser l'analyse</button>
 <div id="stats" style="background:#1f6feb;padding:15px;border-radius:12px;font-weight:bold;margin-top:12px"></div>
-<div id="alertes"></div><div id="paires"></div>
-<h3>📒 Mon journal demo</h3><div id="journal"></div>
-<button onclick="if(confirm('Tout effacer ?')){localStorage.removeItem('freno');renderJournal()}" style="background:#d50000;color:white;border:0;padding:10px;border-radius:8px">Effacer le journal</button>
-<p style="color:#8b949e">Objectif: 30 signaux en demo avant argent reel. Outil d'aide, pas un conseil financier.</p>
+<div id="carte"></div>
+<h3>📒 Mon journal de trades</h3><div id="journal"></div>
+<button onclick="if(confirm('Tout effacer ?')){localStorage.removeItem('freno_eurusd');renderJournal()}" style="background:#d50000;color:white;border:0;padding:10px;border-radius:8px">Effacer le journal</button>
+<p style="color:#8b949e">Regles: 1 trade par jour maximum. Confiance 70% minimum. H4 et H1 dans le meme sens. Jamais 30 min avant/apres une grosse nouvelle US. Outil d'aide, pas un conseil financier.</p>
 <script>
-const PAIRS=[["EUR/USD",5],["GBP/USD",5],["USD/JPY",3],["XAU/USD",2]];
+let dernier=null;
 function emaSerie(d,p){let k=2/(p+1),e=d[0],out=[e];for(let i=1;i<d.length;i++){e=d[i]*k+e*(1-k);out.push(e)}return out}
 function ema(d,p){let s=emaSerie(d,p);return s[s.length-1]}
 function rsi(d){let g=0,l=0;for(let i=1;i<=14;i++){let x=d[i]-d[i-1];if(x>0)g+=x;else l-=x}g/=14;l/=14;
 for(let i=15;i<d.length;i++){let x=d[i]-d[i-1];g=(g*13+Math.max(x,0))/14;l=(l*13+Math.max(-x,0))/14}
 return l===0?100:100-(100/(1+g/l))}
-async function realCandles(pair){
-let r=await fetch("/api/prices?symbol="+encodeURIComponent(pair)),j=await r.json();
+async function bougies(interval){
+let r=await fetch("/api/prices?interval="+interval),j=await r.json();
 if(!j.values)throw new Error(j.error||j.message||"Erreur API");
 return j.values.map(v=>({open:parseFloat(v.open),high:parseFloat(v.high),low:parseFloat(v.low),close:parseFloat(v.close),time:v.datetime})).reverse()}
 function atr(c){let trs=[];for(let i=c.length-14;i<c.length;i++){let h=c[i].high,l=c[i].low,pc=c[i-1].close;trs.push(Math.max(h-l,Math.abs(h-pc),Math.abs(l-pc)))}return trs.reduce((a,b)=>a+b,0)/trs.length}
-function analyse(pair,dec,c){let d=c.map(x=>x.close),price=d[d.length-1],e20=ema(d,20),e50=ema(d,50),r=rsi(d);
+function tendance(c){let d=c.map(x=>x.close);return ema(d,20)>ema(d,50)?"HAUSSIERE":"BAISSIERE"}
+function analyseH1(c){let d=c.map(x=>x.close),price=d[d.length-1],e20=ema(d,20),e50=ema(d,50),r=rsi(d);
 let e12=emaSerie(d,12),e26=emaSerie(d,26),macdLine=d.map((_,i)=>e12[i]-e26[i]);
 let macd=macdLine[macdLine.length-1],signalLine=ema(macdLine.slice(26),9),hist=macd-signalLine;
 let score=50,raisons=[];
-if(e20>e50){score+=18;raisons.push("Tendance HAUSSIERE (EMA20 au-dessus EMA50)")}else{score-=18;raisons.push("Tendance BAISSIERE (EMA20 sous EMA50)")}
+if(e20>e50){score+=18;raisons.push("Tendance H1 HAUSSIERE (EMA20 au-dessus EMA50)")}else{score-=18;raisons.push("Tendance H1 BAISSIERE (EMA20 sous EMA50)")}
 if(price>e50){score+=7;raisons.push("Prix au-dessus EMA50")}else{score-=7;raisons.push("Prix sous EMA50")}
 if(r>=55&&r<70){score+=12;raisons.push("RSI "+r.toFixed(0)+" acheteur")}else if(r>30&&r<=45){score-=12;raisons.push("RSI "+r.toFixed(0)+" vendeur")}
 else if(r>=70){score-=8;raisons.push("RSI "+r.toFixed(0)+" surachete, attention")}else if(r<=30){score+=8;raisons.push("RSI "+r.toFixed(0)+" survendu")}
 else{raisons.push("RSI "+r.toFixed(0)+" neutre")}
-if(hist>0){score+=10;raisons.push("MACD histogramme positif, momentum haussier")}else{score-=10;raisons.push("MACD histogramme negatif, momentum baissier")}
+if(hist>0){score+=10;raisons.push("MACD histogramme positif")}else{score-=10;raisons.push("MACD histogramme negatif")}
 if(macd>0){score+=5;raisons.push("MACD au-dessus de zero")}else{score-=5;raisons.push("MACD sous zero")}
 score=Math.max(0,Math.min(100,score));
 let signal=score>=75?"ACHAT":score<=25?"VENTE":score>=60?"ACHAT FAIBLE":score<=40?"VENTE FAIBLE":"ATTENDRE";
-let couleur=signal=="ACHAT"?"#00c853":signal=="VENTE"?"#d50000":signal.includes("ACHAT")?"#69f0ae":signal.includes("VENTE")?"#ff8a80":"#ffd600";
 let conf=Math.min(90,Math.abs(score-50)*2),a=atr(c),achat=signal.includes("ACHAT");
-return{pair,dec,price,signal,couleur,score,conf,r,raisons,atr:a,heureBougie:c[c.length-1].time,sl:achat?price-a*1.5:price+a*1.5,tp:achat?price+a*3:price-a*3}}
-function get(){return JSON.parse(localStorage.getItem('freno')||'[]')}
-function saveSignal(pair,signal,price,sl,tp,conf){let a=get();a.unshift({pair,signal,price,sl,tp,conf,date:new Date().toLocaleString(),result:'EN COURS'});localStorage.setItem('freno',JSON.stringify(a));renderJournal();alert('Signal enregistre !')}
-function setResult(i,result){let a=get();a[i].result=result;localStorage.setItem('freno',JSON.stringify(a));renderJournal()}
-async function askGemini(btn,pair,signal,conf,price,sl,tp,r,raisons){
+let recentes=c.slice(-50);
+let resistance=Math.max(...recentes.map(x=>x.high)),support=Math.min(...recentes.map(x=>x.low));
+return{price,signal,score,conf,r,raisons,atr:a,support,resistance,heureBougie:c[c.length-1].time,sl:achat?price-a*1.5:price+a*1.5,tp:achat?price+a*3:price-a*3}}
+function reglages(){return{capital:parseFloat(localStorage.getItem('freno_capital')||'100'),risque:parseFloat(localStorage.getItem('freno_risque')||'1')}}
+function sauverReglages(){localStorage.setItem('freno_capital',document.getElementById('capital').value);localStorage.setItem('freno_risque',document.getElementById('risque').value);afficher()}
+function calculerLot(slPips){let{capital,risque}=reglages();let risqueDollars=capital*risque/100;
+let lot=risqueDollars/(slPips*10);return{lot:Math.floor(lot*100)/100,risqueDollars}}
+function get(){return JSON.parse(localStorage.getItem('freno_eurusd')||'[]')}
+function saveTrade(){if(!dernier)return;let a=get();
+a.unshift({signal:dernier.signal,price:dernier.price,sl:dernier.sl,tp:dernier.tp,conf:dernier.conf,lot:dernier.lot,date:new Date().toLocaleString(),jour:new Date().toDateString(),result:'EN COURS'});
+localStorage.setItem('freno_eurusd',JSON.stringify(a));renderJournal();alert('Trade enregistre dans ton journal !')}
+function setResult(i,result){let a=get();a[i].result=result;localStorage.setItem('freno_eurusd',JSON.stringify(a));renderJournal()}
+function verifierTrades(price){let a=get(),change=false;
+for(let t of a){if(t.result!='EN COURS')continue;
+if(t.signal.includes('ACHAT')){if(price>=t.tp){t.result='GAGNE';change=true}else if(price<=t.sl){t.result='PERDU';change=true}}
+else{if(price<=t.tp){t.result='GAGNE';change=true}else if(price>=t.sl){t.result='PERDU';change=true}}}
+if(change)localStorage.setItem('freno_eurusd',JSON.stringify(a))}
+async function askGemini(btn){
 let box=btn.nextElementSibling;box.innerHTML="🤖 Gemini analyse...";
-let prompt="Tu es l'analyste Forex de FRENO, mode DEMO uniquement. Evalue ce signal calcule sur bougies 1h, sans inventer de nouvelles economiques que tu ne connais pas. Regles: confiance >=70% et indicateurs alignes = ACHETER EN DEMO ou VENDRE EN DEMO. Confiance <50% ou indicateurs contradictoires = ATTENDRE. RSI >75 pour un achat ou RSI <25 pour une vente = NE PAS ENTRER. Reponds en francais simple, format exact: 1) DECISION: ... 2) POURQUOI: 2 phrases avec les chiffres. 3) PLAN DEMO: entree, SL, TP donnes. 4) ANNULATION: quel prix annule l'idee. Ne promets jamais un gain. Donnees: Paire "+pair+", prix "+price+", signal "+signal+", confiance "+conf+"%, RSI "+r+", SL "+sl+", TP "+tp+". Raisons: "+raisons+".";
+let a=dernier;
+let prompt="Tu es l'analyste EUR/USD personnel de FRENO. Il est specialise sur cette seule paire. Evalue ce signal sans inventer de nouvelles economiques que tu ne connais pas. Regles: confiance >=70%, tendance H4 et H1 dans le meme sens, prix pas colle a un support/resistance = ACHETER ou VENDRE selon le signal. Sinon = ATTENDRE. RSI >75 pour un achat ou RSI <25 pour une vente = NE PAS ENTRER. Reponds en francais simple, format exact: 1) DECISION: ... 2) POURQUOI: 2 phrases avec les chiffres. 3) PLAN: entree, SL, TP, lot donnes. 4) ANNULATION: quel prix annule l'idee. Ne promets jamais un gain. Donnees: prix "+a.price.toFixed(5)+", signal H1 "+a.signal+", confiance "+a.conf+"%, tendance H4 "+a.tendanceH4+", RSI H1 "+a.r.toFixed(0)+", RSI M15 "+a.rsiM15.toFixed(0)+", support "+a.support.toFixed(5)+", resistance "+a.resistance.toFixed(5)+", SL "+a.sl.toFixed(5)+", TP "+a.tp.toFixed(5)+", lot "+a.lot+". Raisons: "+a.raisons.join(", ")+".";
 try{
 let res=await fetch("/api/gemini",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt})});
 let j=await res.json();box.innerHTML="🤖 <b>Gemini:</b><br>"+(j.text||j.error).replace(/\n/g,"<br>");
 }catch(e){box.innerHTML="🤖 Erreur Gemini: "+e.message}}
 function renderJournal(){let a=get(),g=a.filter(x=>x.result=='GAGNE').length,p=a.filter(x=>x.result=='PERDU').length,total=g+p;
 let taux=total?Math.round(g/total*100):0,profit=g*2-p;
-document.getElementById('stats').innerHTML='🏆 Demo: '+a.length+' signaux | ✅ '+g+' gagnes | ❌ '+p+' perdus | Reussite: '+taux+'% | Resultat: '+(profit>=0?'+':'')+profit+'R';
-document.getElementById('journal').innerHTML=a.length?a.map((x,i)=>'<div style="background:#161b22;padding:12px;border-radius:10px;margin:8px 0"><b>'+x.pair+' '+x.signal+' '+x.conf+'%</b><br>'+x.date+'<br>Entree '+x.price+' | SL '+x.sl+' | TP '+x.tp+'<br><b>'+x.result+'</b><br><button onclick="setResult('+i+',\'GAGNE\')">✅ Gagne</button> <button onclick="setResult('+i+',\'PERDU\')">❌ Perdu</button></div>').join(''):'Aucun signal enregistre pour le moment.'}
+document.getElementById('stats').innerHTML='🏆 EUR/USD: '+a.length+' trades | ✅ '+g+' gagnes | ❌ '+p+' perdus | Reussite: '+taux+'% | Resultat: '+(profit>=0?'+':'')+profit+'R';
+document.getElementById('journal').innerHTML=a.length?a.map((x,i)=>'<div style="background:#161b22;padding:12px;border-radius:10px;margin:8px 0"><b>EUR/USD '+x.signal+' '+x.conf+'% | lot '+x.lot+'</b><br>'+x.date+'<br>Entree '+x.price.toFixed(5)+' | SL '+x.sl.toFixed(5)+' | TP '+x.tp.toFixed(5)+'<br><b>'+x.result+'</b><br><button onclick="setResult('+i+',\'GAGNE\')">✅ Gagne</button> <button onclick="setResult('+i+',\'PERDU\')">❌ Perdu</button></div>').join(''):'Aucun trade enregistre pour le moment.'}
 async function afficher(){document.getElementById('heure').textContent=new Date().toLocaleTimeString();
-document.getElementById('paires').innerHTML="<p>⏳ Chargement des prix...</p>";
-let resultats=await Promise.all(PAIRS.map(async([pair,dec])=>{
-try{let c=await realCandles(pair);return analyse(pair,dec,c)}
-catch(e){return{pair,dec,erreur:e.message}}}));
-let res=resultats.filter(r=>!r.erreur),erreurs=resultats.filter(r=>r.erreur);
-document.getElementById('source').innerHTML=erreurs.length==0?"🟢 VRAIS PRIX Twelve Data (1h)":"🔴 "+erreurs.length+" paire(s) en erreur, aucun prix simule affiche";
-let alertes=res.filter(r=>r.conf>=50);
-document.getElementById('alertes').innerHTML=alertes.length?alertes.map(a=>'<div style="background:'+a.couleur+';color:black;padding:15px;border-radius:12px;margin:10px 0;font-weight:bold">🚨 ALERTE '+a.signal+' '+a.pair+' - '+a.conf+'%<br>Entree: '+a.price.toFixed(a.dec)+' | SL: '+a.sl.toFixed(a.dec)+' | TP: '+a.tp.toFixed(a.dec)+'</div>').join(''):'<div style="background:#21262d;padding:15px;border-radius:12px;margin-top:10px">⏳ Aucune alerte forte. On attend.</div>';
-document.getElementById('paires').innerHTML=resultats.map(r=>r.erreur?
-'<div style="background:#3d1117;padding:15px;border-radius:12px;margin:12px 0;border-left:6px solid #d50000"><h3>'+r.pair+'</h3><b>❌ Erreur: '+r.erreur+'</b><p>Aucun signal. Reessaie dans une minute.</p></div>':
-'<div style="background:#161b22;padding:15px;border-radius:12px;margin:12px 0;border-left:6px solid '+r.couleur+'"><h3>'+r.pair+' - '+r.price.toFixed(r.dec)+'</h3><b style="color:'+r.couleur+';font-size:22px">'+r.signal+' '+r.conf+'%</b><p>Score: '+r.score+'/100 | RSI: '+r.r.toFixed(0)+' | ATR: '+r.atr.toFixed(r.dec)+'<br>Bougie: '+r.heureBougie+'</p>'+r.raisons.map(x=>'<div>• '+x+'</div>').join('')+'<p>SL: '+r.sl.toFixed(r.dec)+' | TP: '+r.tp.toFixed(r.dec)+'</p>'+(r.signal=="ATTENDRE"?'<button disabled style="background:#555;border:0;padding:12px;border-radius:8px;font-weight:bold;width:100%">⏳ Pas de signal a enregistrer</button>':'<button onclick="saveSignal(\''+r.pair+'\',\''+r.signal+'\','+r.price.toFixed(r.dec)+','+r.sl.toFixed(r.dec)+','+r.tp.toFixed(r.dec)+','+r.conf+')" style="background:#00c853;border:0;padding:12px;border-radius:8px;font-weight:bold;width:100%">📝 Enregistrer ce signal en demo</button>')+'<button onclick="askGemini(this,\''+r.pair+'\',\''+r.signal+'\','+r.conf+','+r.price.toFixed(r.dec)+','+r.sl.toFixed(r.dec)+','+r.tp.toFixed(r.dec)+','+r.r.toFixed(0)+',\''+r.raisons.join(", ")+'\')" style="background:#7c4dff;color:white;border:0;padding:12px;border-radius:8px;font-weight:bold;width:100%;margin-top:8px">🤖 Demander a Gemini</button><div style="margin-top:10px;color:#cfd8dc"></div></div>').join('');
+let{capital,risque}=reglages();
+document.getElementById('capital').value=capital;document.getElementById('risque').value=risque;
+document.getElementById('carte').innerHTML="<p>⏳ Analyse EUR/USD en cours...</p>";
+try{
+let[c4,c1,c15]=await Promise.all([bougies("4h"),bougies("1h"),bougies("15min")]);
+let a=analyseH1(c1);
+a.tendanceH4=tendance(c4);
+a.rsiM15=rsi(c15.map(x=>x.close));
+let achat=a.signal.includes("ACHAT");
+let distResistance=(a.resistance-a.price)*10000,distSupport=(a.price-a.support)*10000;
+let slPips=Math.abs(a.price-a.sl)*10000,tpPips=Math.abs(a.tp-a.price)*10000;
+let{lot,risqueDollars}=calculerLot(slPips);
+a.lot=lot;dernier=a;
+verifierTrades(a.price);
+let h4Ok=(achat&&a.tendanceH4=="HAUSSIERE")||(!achat&&a.tendanceH4=="BAISSIERE");
+let loinNiveau=achat?distResistance>=10:distSupport>=10;
+let dejaTradeAujourdhui=get().some(t=>t.jour==new Date().toDateString());
+let autorise=a.conf>=70&&h4Ok&&loinNiveau&&lot>=0.01&&!dejaTradeAujourdhui;
+let couleur=a.signal=="ACHAT"?"#00c853":a.signal=="VENTE"?"#d50000":a.signal.includes("ACHAT")?"#69f0ae":a.signal.includes("VENTE")?"#ff8a80":"#ffd600";
+document.getElementById('source').innerHTML="🟢 VRAIS PRIX Twelve Data";
+document.getElementById('carte').innerHTML=
+'<div style="background:'+(autorise?couleur:'#21262d')+';color:'+(autorise?'black':'white')+';padding:15px;border-radius:12px;margin:12px 0;font-weight:bold;font-size:18px">'+(autorise?'✅ TRADE AUTORISE: '+a.signal+' EUR/USD '+a.conf+'%':'⏳ PAS DE TRADE POUR LE MOMENT')+'</div>'+
+'<div style="background:#161b22;padding:15px;border-radius:12px;margin:12px 0;border-left:6px solid '+couleur+'">'+
+'<h3>EUR/USD - '+a.price.toFixed(5)+'</h3>'+
+'<b style="color:'+couleur+';font-size:24px">'+a.signal+' '+a.conf+'%</b>'+
+'<p>Score H1: '+a.score+'/100 | RSI H1: '+a.r.toFixed(0)+' | RSI M15: '+a.rsiM15.toFixed(0)+'<br>Tendance H4: <b>'+a.tendanceH4+'</b> | Bougie H1: '+a.heureBougie+'</p>'+
+a.raisons.map(x=>'<div>• '+x+'</div>').join('')+
+'<p>🧱 Resistance: '+a.resistance.toFixed(5)+' ('+distResistance.toFixed(0)+' pips)<br>🧱 Support: '+a.support.toFixed(5)+' ('+distSupport.toFixed(0)+' pips)</p>'+
+'<p>🎯 Entree: '+a.price.toFixed(5)+'<br>🛑 SL: '+a.sl.toFixed(5)+' ('+slPips.toFixed(0)+' pips)<br>🏁 TP: '+a.tp.toFixed(5)+' ('+tpPips.toFixed(0)+' pips)</p>'+
+'<p>💰 Capital '+capital+'$ | Risque '+risque+'% = '+risqueDollars.toFixed(2)+'$<br><b style="font-size:20px">Lot a mettre sur Exness: '+(lot>=0.01?lot.toFixed(2):'⚠️ capital trop petit pour ce SL')+'</b></p>'+
+'<p>'+(a.conf>=70?'✅':'❌')+' Confiance 70% minimum ('+a.conf+'%)<br>'+(h4Ok?'✅':'❌')+' H4 dans le meme sens que H1<br>'+(loinNiveau?'✅':'❌')+' Prix pas colle au '+(achat?'plafond':'plancher')+'<br>'+(lot>=0.01?'✅':'❌')+' Lot possible avec ton capital<br>'+(!dejaTradeAujourdhui?'✅':'❌')+' Pas encore de trade aujourd\'hui</p>'+
+(autorise?'<button onclick="saveTrade()" style="background:#00c853;border:0;padding:12px;border-radius:8px;font-weight:bold;width:100%">📝 J\'ai pris ce trade, l\'enregistrer</button>':'<button disabled style="background:#555;border:0;padding:12px;border-radius:8px;font-weight:bold;width:100%">⏳ Conditions non remplies</button>')+
+'<button onclick="askGemini(this)" style="background:#7c4dff;color:white;border:0;padding:12px;border-radius:8px;font-weight:bold;width:100%;margin-top:8px">🤖 Demander a Gemini</button><div style="margin-top:10px;color:#cfd8dc"></div></div>';
+}catch(e){
+document.getElementById('source').innerHTML="🔴 Erreur";
+document.getElementById('carte').innerHTML='<div style="background:#3d1117;padding:15px;border-radius:12px;margin:12px 0"><b>❌ '+e.message+'</b><p>Aucun signal. Reessaie dans une minute.</p></div>';
+}
 renderJournal()}
 afficher();
 </script></body></html>
