@@ -36,7 +36,7 @@ if(macd>0){score+=5;raisons.push("MACD au-dessus de zero")}else{score-=5;raisons
 score=Math.max(0,Math.min(100,score));
 let signal=score>=75?"ACHAT":score<=25?"VENTE":score>=60?"ACHAT FAIBLE":score<=40?"VENTE FAIBLE":"ATTENDRE";
 let couleur=signal=="ACHAT"?"#00c853":signal=="VENTE"?"#d50000":signal.includes("ACHAT")?"#69f0ae":signal.includes("VENTE")?"#ff8a80":"#ffd600";
-let conf=Math.abs(score-50)*2,a=atr(c),achat=signal.includes("ACHAT");
+let conf=Math.min(90,Math.abs(score-50)*2),a=atr(c),achat=signal.includes("ACHAT");
 return{pair,dec,price,signal,couleur,score,conf,r,raisons,atr:a,heureBougie:c[c.length-1].time,sl:achat?price-a*1.5:price+a*1.5,tp:achat?price+a*3:price-a*3}}
 function get(){return JSON.parse(localStorage.getItem('freno')||'[]')}
 function saveSignal(pair,signal,price,sl,tp,conf){let a=get();a.unshift({pair,signal,price,sl,tp,conf,date:new Date().toLocaleString(),result:'EN COURS'});localStorage.setItem('freno',JSON.stringify(a));renderJournal();alert('Signal enregistre !')}
